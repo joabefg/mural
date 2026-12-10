@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mural da Turma - Último dia de aula</title>
+  <style>
+    :root {
+      --bg: #f4f1fb;
+      --card: #ffffff;
+      --primary: #6c4ad0;
+      --primary-dark: #5636b0;
+      --text: #2b2540;
+      --muted: #7a7490;
+      --border: #ddd6f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: linear-gradient(135deg, var(--primary), #9b6dff);
+      color: #fff;
+      text-align: center;
+      padding: 2rem 1rem;
+    }
+    header h1 { margin: 0 0 .25rem; font-size: 1.8rem; }
+    header p { margin: 0; opacity: .9; }
+    main { max-width: 680px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.25rem;
+      margin-bottom: 1.5rem;
+      box-shadow: 0 2px 8px rgba(80, 50, 160, .06);
+    }
+    label { display: block; font-weight: 600; margin: .75rem 0 .25rem; }
+    input, textarea {
+      width: 100%;
+      padding: .65rem .75rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font: inherit;
+      color: inherit;
+    }
+    input:focus, textarea:focus { outline: 2px solid var(--primary); border-color: transparent; }
+    textarea { resize: vertical; min-height: 90px; }
+    .contador { text-align: right; font-size: .8rem; color: var(--muted); }
+    button {
+      margin-top: 1rem;
+      width: 100%;
+      padding: .8rem;
+      border: 0;
+      border-radius: 8px;
+      background: var(--primary);
+      color: #fff;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { background: var(--primary-dark); }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    #status { margin-top: .75rem; font-size: .95rem; min-height: 1.4em; }
+    #status.ok { color: #1a7f4b; }
+    #status.erro { color: #c0392b; }
+    h2 { margin: 0 0 1rem; }
+    .msg { border-bottom: 1px solid var(--border); padding: .85rem 0; }
+    .msg:last-child { border-bottom: 0; }
+    .msg .autor { font-weight: 700; color: var(--primary); }
+    .msg .data { font-size: .8rem; color: var(--muted); margin-left: .5rem; }
+    .msg p { margin: .25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .vazio { color: var(--muted); text-align: center; }
+    footer { text-align: center; font-size: .8rem; color: var(--muted); padding-bottom: 2rem; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🎓 Mural da Turma</h1>
+  <p>Último dia de aula do ano — deixe sua mensagem!</p>
+</header>
+
+<main>
+  <!-- FORMULÁRIO -->
+  <section class="card">
+    <form id="form">
+      <label for="nome">Seu nome</label>
+      <input id="nome" type="text" maxlength="40" required placeholder="Ex.: Maria Silva" autocomplete="off">
+
+      <label for="mensagem">Sua mensagem</label>
+      <textarea id="mensagem" maxlength="280" required placeholder="Escreva algo para a turma..."></textarea>
+      <div class="contador"><span id="contador">0</span>/280</div>
+
+      <button type="submit" id="botao">Enviar mensagem</button>
+      <div id="status" role="status"></div>
+    </form>
+  </section>
+
+  <!-- MURAL -->
+  <section class="card">
+    <h2>📌 Mural</h2>
+    <div id="mural"><p class="vazio">Carregando mensagens...</p></div>
+  </section>
+</main>
+
+<footer>Feito pela turma com HTML, Supabase e GitHub Pages 💜</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+  // ============================================================
+  // 1) CONFIGURAÇÃO — troque pelos dados do SEU projeto Supabase
+  //    (Project Settings > API). A chave "anon/publishable" é
+  //    pública por natureza; quem protege os dados é o RLS.
+  //    NUNCA coloque a chave "service_role" aqui!
+  // ============================================================
+  const SUPABASE_URL = 'https://fdhbykbwfzhwfgrgrctb.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_M4p9PvzC12LB0aIddmAAZg_ygrRks2K';
+
+  const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  // Elementos da página
+  const form = document.getElementById('form');
+  const inputNome = document.getElementById('nome');
+  const inputMsg = document.getElementById('mensagem');
+  const contador = document.getElementById('contador');
+  const botao = document.getElementById('botao');
+  const status = document.getElementById('status');
+  const mural = document.getElementById('mural');
+
+  // ============================================================
+  // 2) IDENTIFICADOR — hash (SHA-256) do IP + navegador.
+  //    Guardamos só o hash, nunca o IP puro (privacidade/LGPD).
+  // ============================================================
+  async function sha256(texto) {
+    const dados = new TextEncoder().encode(texto);
+    const buffer = await crypto.subtle.digest('SHA-256', dados);
+    return Array.from(new Uint8Array(buffer))
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  async function gerarIdentificador() {
+    let ip = 'ip-desconhecido';
+    try {
+      const resp = await fetch('https://api.ipify.org?format=json');
+      ip = (await resp.json()).ip;
+    } catch (e) {
+      // Se não conseguir o IP, usa um ID aleatório guardado no navegador
+      try {
+        ip = localStorage.getItem('id-local') || crypto.randomUUID();
+        localStorage.setItem('id-local', ip);
+      } catch (_) { ip = crypto.randomUUID(); }
+    }
+    return sha256(ip + '|' + navigator.userAgent);
+  }
+
+  // ============================================================
+  // 3) ENVIAR MENSAGEM
+  // ============================================================
+  function mostrarStatus(texto, tipo) {
+    status.textContent = texto;
+    status.className = tipo || '';
+  }
+
+  form.addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+
+    const nome = inputNome.value.trim();
+    const mensagem = inputMsg.value.trim();
+    if (!nome || !mensagem) return;
+
+    // Limite simples contra spam: 1 mensagem a cada 30 segundos neste navegador
+    try {
+      const ultimo = Number(localStorage.getItem('ultimo-envio') || 0);
+      if (Date.now() - ultimo < 30000) {
+        mostrarStatus('Calma! Espere alguns segundos antes de enviar outra.', 'erro');
+        return;
+      }
+    } catch (_) {}
+
+    botao.disabled = true;
+    mostrarStatus('Enviando...');
+
+    try {
+      const identificador = await gerarIdentificador();
+
+      const { error } = await db
+        .from('mensagens')
+        .insert({ nome, mensagem, identificador });
+
+      if (error) throw error;
+
+      try { localStorage.setItem('ultimo-envio', String(Date.now())); } catch (_) {}
+      inputMsg.value = '';
+      contador.textContent = '0';
+      mostrarStatus('Mensagem enviada! 🎉', 'ok');
+      carregarMural();
+    } catch (erro) {
+      console.error(erro);
+      mostrarStatus('Não foi possível enviar. Tente novamente.', 'erro');
+    } finally {
+      botao.disabled = false;
+    }
+  });
+
+  // ============================================================
+  // 4) MURAL — lê da view "mural" (que não expõe o identificador)
+  // ============================================================
+  async function carregarMural() {
+    const { data, error } = await db
+      .from('mural')
+      .select('nome, mensagem, criado_em')
+      .order('criado_em', { ascending: false })
+      .limit(100);
+
+    if (error) {
+      console.error(error);
+      mural.innerHTML = '<p class="vazio">Erro ao carregar o mural.</p>';
+      return;
+    }
+
+    if (!data.length) {
+      mural.innerHTML = '<p class="vazio">Ainda não há mensagens. Seja o primeiro!</p>';
+      return;
+    }
+
+    mural.innerHTML = '';
+    for (const item of data) {
+      const div = document.createElement('div');
+      div.className = 'msg';
+
+      const autor = document.createElement('span');
+      autor.className = 'autor';
+      autor.textContent = item.nome;          // textContent evita injeção de HTML (XSS)
+
+      const data_ = document.createElement('span');
+      data_.className = 'data';
+      data_.textContent = new Date(item.criado_em).toLocaleString('pt-BR');
+
+      const texto = document.createElement('p');
+      texto.textContent = item.mensagem;      // idem
+
+      div.append(autor, data_, texto);
+      mural.appendChild(div);
+    }
+  }
+
+  // Contador de caracteres
+  inputMsg.addEventListener('input', () => {
+    contador.textContent = inputMsg.value.length;
+  });
+
+  // Carrega o mural ao abrir e atualiza a cada 15 segundos
+  carregarMural();
+  setInterval(carregarMural, 15000);
+</script>
+</body>
+</html>
